@@ -1,4 +1,4 @@
-import os
+'''import os
 import telebot
 from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton
 import psycopg2
@@ -164,5 +164,73 @@ def handle_back_to_author(call):
     show_author_menu(call)
 
 # Запуск бота
-bot.polling()
+bot.polling()'''
 
+
+import requests
+from bs4 import BeautifulSoup
+import json
+import uuid
+import re
+
+url = 'https://www.consultant.ru/'  # ваш URL
+headers = {
+    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
+}
+
+response = requests.get(url, headers=headers)
+
+if response.status_code == 200:
+    soup = BeautifulSoup(response.text, 'html.parser')
+    ul_lists = soup.find_all('ul', class_='useful-links__list_dashed')
+
+    results = []
+
+    total_ul = len(ul_lists)
+
+    # Регулярное выражение для извлечения номера из ссылки
+    pattern = re.compile(r'/document/cons_doc_LAW_(\d+)/')
+
+    for index, ul in enumerate(ul_lists):
+        # Пропускаем последний список
+        if index == total_ul - 1:
+            continue
+
+        for li in ul.find_all('li'):
+            a = li.find('a')
+            if a:
+                title_raw = a.get_text()
+                title_clean = title_raw.replace('\xa0', ' ').strip()
+                link = a['href']
+                # Попытка извлечь номер из ссылки
+                match = pattern.search(link)
+                if match:
+                    номер = match.group(1)
+                else:
+                    номер = None  # или оставить пустым, если номер не найден
+
+                # Генерируем уникальный ID
+                unique_id = str(uuid.uuid4())
+
+                results.append({
+                    'id': unique_id,
+                    'Название': title_clean,
+                    'Ссылка': link,
+                    'Номер': номер
+                })
+
+    # Делим список пополам
+    mid_point = len(results) // 2
+    first_half = results[:mid_point]
+    second_half = results[mid_point:]
+
+    # Сохраняем в два файла
+    with open('codes.json', 'w', encoding='utf-8') as f1:
+        json.dump(first_half, f1, ensure_ascii=False, indent=4)
+
+    with open('laws.json', 'w', encoding='utf-8') as f2:
+        json.dump(second_half, f2, ensure_ascii=False, indent=4)
+
+    print('Данные успешно сохранены в файлы codes.json и laws.json')
+else:
+    print(f'Ошибка при загрузке страницы: {response.status_code}')
