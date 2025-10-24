@@ -1,16 +1,19 @@
+import os
 import requests
 from bs4 import BeautifulSoup
 import json
 import re
-import uuid  # импортируем модуль для генерации UUID
+import uuid
+from datetime import datetime
 
-# Пути к вашим JSON файлам
+# Основная папка для хранения статей
+base_folder_path = 'data/codeks'
+os.makedirs(base_folder_path, exist_ok=True)
+
+# JSON файлы
 json_files = ['laws.json', 'codes.json']
-
-# Заготовка для объединения данных из двух файлов
 documents = []
 
-# Чтение данных из двух файлов
 for json_file in json_files:
     with open(json_file, 'r', encoding='utf-8') as f:
         data = json.load(f)
@@ -19,7 +22,6 @@ for json_file in json_files:
 base_url = "https://www.consultant.ru/"
 result = []
 
-# Регулярное выражение для извлечения номера статьи
 pattern = re.compile(r'/document/cons_doc_LAW_(\d+)/')
 
 for doc in documents:
@@ -27,15 +29,14 @@ for doc in documents:
     if not relative_link:
         continue
 
-    # Обработка ссылок
-    if relative_link.startswith("//"):  # протокол-относительная ссылка
+    # Формируем полный URL
+    if relative_link.startswith("//"):
         url = "https:" + relative_link
-    elif relative_link.startswith("/"):  # абсолютная внутри сайта
+    elif relative_link.startswith("/"):
         url = base_url + relative_link
-    elif relative_link.startswith("http"):  # полная ссылка
+    elif relative_link.startswith("http"):
         url = relative_link
     else:
-        # возможный случай относительной ссылки без слэша
         url = base_url + "/" + relative_link
 
     try:
@@ -49,8 +50,9 @@ for doc in documents:
                 title = a.get_text(strip=True)
                 href = a.get('href')
                 article_number = None
+                href_full = None
+
                 if href:
-                    # Обработка href
                     if href.startswith("//"):
                         href_full = "https:" + href
                     elif href.startswith("/"):
@@ -60,25 +62,58 @@ for doc in documents:
                     else:
                         href_full = base_url + "/" + href
 
-                    # Попытка извлечь номер статьи из href
                     match = pattern.search(href_full)
                     if match:
                         article_number = match.group(1)
 
-                # Генерируем уникальный ID
-                unique_id = str(uuid.uuid4())
+                    # Получаем содержимое статьи
+                    article_response = requests.get(href_full, timeout=10)
+                    article_response.raise_for_status()
+                    article_soup = BeautifulSoup(article_response.text, 'html.parser')
 
-                result.append({
-                    "id": unique_id,  # Уникальный идентификатор
-                    "Название": title,
-                    "Ссылка": href_full if href else None,
-                    "Номер_источника_статьи": article_number
-                })
+                    # Предположим, что содержимое в div с классом 'article-content'
+                    content_div = article_soup.find('div', class_='article-content')
+                    if content_div:
+                        content_text = content_div.get_text(separator='\n', strip=True)
+                    else:
+                        content_text = "Нет содержимого или не найдено."
+
+                    # Формируем название файла
+                    timestamp = datetime.now().strftime("%Y%m%d%H%M%S%f")
+                    filename = f"article_{timestamp}_{uuid.uuid4()}.txt"
+
+                    # Определяем папку для сохранения
+                    if article_number and article_number == os.path.basename(base_folder_path):
+                        save_dir = base_folder_path
+                    else:
+                        save_dir = base_folder_path
+
+                    # Если номер статьи совпадает с названием папки, сохраняем в папку с этим номером
+                    if article_number:
+                        target_folder = os.path.join(base_folder_path, article_number)
+                        os.makedirs(target_folder, exist_ok=True)
+                        save_path = os.path.join(target_folder, filename)
+                    else:
+                        save_path = os.path.join(save_dir, filename)
+
+                    # Запись файла
+                    with open(save_path, 'w', encoding='utf-8') as f:
+                        f.write(f"{title}\n\n{content_text}")
+
+                    # Добавляем в итог
+                    result.append({
+                        "id": str(uuid.uuid4()),
+                        "Название": title,
+                        "Ссылка": href_full,
+                        "Номер_источника_статьи": article_number,
+                        "файл": save_path
+                    })
+
         else:
             print(f"Div 'document-page__toc' не найден на странице {url}")
     except requests.RequestException as e:
         print(f"Ошибка при запросе {url}: {e}")
 
-# Запись результата
+# Сохраняем итоговый JSON
 with open('output1.json', 'w', encoding='utf-8') as f:
     json.dump(result, f, ensure_ascii=False, indent=4)
