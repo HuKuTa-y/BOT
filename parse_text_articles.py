@@ -5,15 +5,24 @@ import json
 import re
 import uuid
 
-# Папка уже существует
-folder_path = 'data/laws'
+# Основные папки
+base_folder = 'data'
+laws_folder = os.path.join(base_folder, 'laws')
+codeks_folder = os.path.join(base_folder, 'codeks')
 
-json_files = ['laws.json', 'codes.json']
+os.makedirs(laws_folder, exist_ok=True)
+os.makedirs(codeks_folder, exist_ok=True)
+
+json_files = ['laws.json', 'codeks.json']
 documents = []
 
+# Загружаем данные
 for json_file in json_files:
     with open(json_file, 'r', encoding='utf-8') as f:
         data = json.load(f)
+        # добавим поле для определения типа
+        for item in data:
+            item['source_type'] = 'laws' if json_file == 'laws.json' else 'codeks'
         documents.extend(data)
 
 base_url = "https://www.consultant.ru/"
@@ -26,6 +35,7 @@ for doc in documents:
     if not relative_link:
         continue
 
+    # Формируем полный URL
     if relative_link.startswith("//"):
         url = "https:" + relative_link
     elif relative_link.startswith("/"):
@@ -74,11 +84,28 @@ for doc in documents:
                     else:
                         content_text = "Нет содержимого или не найдено."
 
-                    # Создаем имя файла с номером статьи или UUID
-                    filename = f"{folder_path}/article_{article_number if article_number else uuid.uuid4()}.txt"
+                    # Определяем папку назначения
+                    folder_path = laws_folder if doc['source_type'] == 'laws' else codeks_folder
+
+                    # Получаем название или номер закона/кодекса
+                    # Предположим, что в JSON есть поле "Название" или "Номер"
+                    filename_base = None
+                    if 'Название' in doc:
+                        filename_base = doc['Название']
+                    elif 'Номер' in doc:
+                        filename_base = str(doc['Номер'])
+                    else:
+                        filename_base = "статья"
+
+                    # Очистка названия для имени файла
+                    filename_base = re.sub(r'[\\/*?:"<>|]', "_", filename_base)
+
+                    # Создаем имя файла, включающее номер, название или UUID
+                    filename = f"{filename_base}_{article_number if article_number else uuid.uuid4()}.txt"
+                    save_path = os.path.join(folder_path, filename)
 
                     # Записываем содержимое в файл
-                    with open(filename, 'w', encoding='utf-8') as f:
+                    with open(save_path, 'w', encoding='utf-8') as f:
                         f.write(f"{title}\n\n{content_text}")
 
                     # Добавляем информацию о статье в результат
@@ -87,7 +114,7 @@ for doc in documents:
                         "Название": title,
                         "Ссылка": href_full,
                         "Номер_источника_статьи": article_number,
-                        "файл": filename
+                        "файл": save_path
                     })
 
         else:
